@@ -22,6 +22,7 @@
 
 # Reference
 
+0. [GC and Exceptions in Wasmtime](https://bytecodealliance.org/articles/wasmtime-gc)
 0. [The best WebAssembly runtime may still be no runtime at all](https://00f.net/2026/07/08/webassembly-compilation-to-c-2026/)
 0. [Endive: A JVM native WebAssembly runtime](https://github.com/bytecodealliance/endive)
 0. [GraalWasm: A high-performance embeddable WebAssembly runtime for Java](https://www.graalvm.org/webassembly/)
