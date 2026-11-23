@@ -1,7 +1,7 @@
 (.using
  [library
   [lux (.except Type Label
-                let exec when its
+                let exec when
                 if and)
    [abstract
     [[0] monad]]
@@ -34,10 +34,7 @@
   [////
    [[0] phase (.open monad)]
    [[0] translation]
-   [[0] synthesis (.only Term)
-    [[0] path (.only Path Fork)]
-    [access
-     [[0] member (.only Member)]]]
+   [[0] synthesis (.only Term)]
    [///
     [type (.only Register)]]]])
 
@@ -98,156 +95,6 @@
           (_.checkcast //type.tuple)
           (..int lefts)
           //runtime.right_of_tuple))
-
-(the object_equals
-     (.let [class (type.class (list) "java.lang.Object")
-            method (type.method [(list) (list //type.value) type.boolean (list)])]
-           (_.invokevirtual class "equals" method)))
-
-(the (bind register)
-     (-> Register
-         (Operation (Bytecode Any)))
-     (phase:pure (all _.composite
-                      ..current
-                      (_.astore register))))
-
-(the replace_current!
-     (Bytecode Any)
-     (all _.composite
-          //runtime.head_of_stack
-          _.swap
-          _.aastore
-          ))
-
-(the (binding_of of access register then)
-     (-> (-> (Path Term) (Operation (Bytecode Any)))
-         (Bytecode Any) Register (Path Term)
-         (Operation (Bytecode Any)))
-     (monad.let phase.monad
-                [then (of then)]
-                (pure (all _.composite
-                           ..current
-                           access
-                           (_.astore register)
-                           then))))
-
-(the (substitution_by of access then)
-     (-> (-> (Path Term) (Operation (Bytecode Any)))
-         (Bytecode Any) (Path Term)
-         (Operation (Bytecode Any)))
-     (monad.let phase.monad
-                [.let [_ (.log!# "!! substitution_by")]
-                 then (of then)]
-                (pure (all _.composite
-                           _.dup
-                           ..previous
-                           access
-                           ..replace_current!
-                           then))))
-
-(the (pattern_matching' stack_depth @else @end expression archive)
-     (-> Natural Label Label
-         (Expression (Path Term)))
-     (function (of path)
-               (`` (.when path
-                          {path.:Pop}
-                          (phase:pure ..pop)
-                          
-                          {path.:Bind register}
-                          (..bind register)
-
-                          {path.:Then bodyS}
-                          (monad.let phase.monad
-                                     [body! (expression archive bodyS)]
-                                     (pure (all _.composite
-                                                (..pop_alt stack_depth)
-                                                body!
-                                                (_.when_continuous (_.goto @end)))))
-                          
-                          (,, (template.with [<pattern> <projection>]
-                                             [(<pattern> lefts)
-                                              (phase:pure (all _.composite
-                                                               ..current
-                                                               (<projection> lefts)
-                                                               //runtime.stack))
-
-                                              (path.binding_of_member <pattern> lefts register then)
-                                              (comment (path.substitution_by_member <pattern> lefts then)
-                                                       (..substitution_by of (<projection> lefts) then)
-
-                                                       (..binding_of of (<projection> lefts) register then))]
-
-                                             [[path.left_member ..left_of_tuple]
-                                              [path.right_member ..right_of_tuple]]))
-
-                          {path.:Or leftP rightP}
-                          (monad.let phase.monad
-                                     [@alt_else //runtime.forge_label
-                                      left! (pattern_matching' (++ stack_depth) @alt_else @end expression archive leftP)
-                                      right! (of rightP)]
-                                     (pure (all _.composite
-                                                _.dup
-                                                left!
-                                                (_.set_label @alt_else)
-                                                _.pop
-                                                right!)))
-                          
-                          {path.:And leftP rightP}
-                          (monad.let phase.monad
-                                     [left! (of leftP)
-                                      right! (of rightP)]
-                                     (pure (all _.composite
-                                                left!
-                                                right!)))
-                          ))))
-
-(the (pattern_matching @end expression archive path)
-     (-> Label
-         (Expression (Path Term)))
-     (monad.let phase.monad
-                [@else //runtime.forge_label
-                 pattern_matching! (..pattern_matching' 1 @else @end expression archive path)]
-                (pure (all _.composite
-                           pattern_matching!
-                           (<| (_.when_acknowledged @else)
-                               (all _.composite
-                                    (_.set_label @else)
-                                    //runtime.pm_failure
-                                    (_.goto @end)
-                                    ))
-                           ))))
-
-(the (projection it)
-     (-> Member
-         (Bytecode Any))
-     (.if (.its member.:right? it)
-          (..right_of_tuple (.its member.:lefts it))
-          (..left_of_tuple (.its member.:lefts it))))
-
-(the .public (its expression archive [path recordS])
-     (Expression synthesis.Its)
-     (monad.let phase.monad
-                [record! (expression archive recordS)]
-                (pure (list.mix (function (_ step so_far!)
-                                          (all _.composite
-                                               so_far!
-                                               (..projection step)))
-                                path
-                                record!))))
-
-(the .public (when expression archive [valueS path])
-     (Expression [Term (Path Term)])
-     (monad.let phase.monad
-                [@end //runtime.forge_label
-                 value! (expression archive valueS)
-                 pattern_matching! (..pattern_matching @end expression archive path)]
-                (pure (all _.composite
-                           _.aconst_null
-                           value!
-                           //runtime.stack
-                           pattern_matching!
-                           (<| (_.when_acknowledged @end)
-                               (_.set_label @end))))))
 
 (<| (the (when_i64|general expression archive [input cases else])
          (Expression [Term (List [I64 Term]) Term]))
