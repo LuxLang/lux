@@ -30,7 +30,8 @@
     [[0] static]]
    [target
     [jvm
-     [["_"] bytecode (.only Label) (.open monad)]
+     [["_"] bytecode (.only Label) (.open monad)
+      [[0] instruction]]
      [[0] type (.only Type)
       [category (.only Primitive Class)]
       [[0] box]]]]]]
@@ -1376,6 +1377,242 @@
           (with extension/lux.array_lacks? (binary ..array_lacks?))
           ))
 
+(<| (the binary_empty)
+    ..custom
+    [?list.empty]
+    (function (_ translation archive _))
+    (phase:pure (all _.composite
+                     _.iconst_0
+                     (_.newarray instruction.t_byte))))
+
+(the (binary_has! position value)
+     (-> (_.Bytecode Any) (_.Bytecode Any)
+         (_.Bytecode Any))
+     (all _.composite
+          _.dup
+          position
+          value
+          _.bastore))
+
+(the size_of_binary
+     (_.Bytecode Any)
+     _.arraylength)
+
+(the (shift_binary! size_of_front_expansion size_of_back_expansion offset it)
+     (-> (_.Bytecode Any) (_.Bytecode Any) (_.Bytecode Any)
+         (Change (_.Bytecode Any)))
+     (all _.composite
+          (comment []
+                   [old_binary 0 old_binary]
+                   (all _.composite
+                        it (_.checkcast (type.array type.byte)) _.dup _.iconst_0 _.swap))
+          (comment [old_binary 0 old_binary]
+                   [old_binary 0 old_size new_size]
+                   (all _.composite
+                        size_of_binary _.dup size_of_front_expansion _.iadd size_of_back_expansion _.iadd))
+          (comment [old_binary 0 old_size new_size]
+                   [old_size new_binary old_binary 0 new_binary offset old_size]
+                   (all _.composite
+                        (_.newarray instruction.t_byte) _.dup2_x2 _.swap offset _.swap))
+          (comment [old_size new_binary old_binary 0 new_binary offset old_size]
+                   [old_size new_binary]
+                   java/lang/System:arraycopy)))
+
+(<| (the binary_introduction!)
+    ..custom
+    [(all ?.and
+          (?synthesis.bundle (?.some ?list.any))
+          (?synthesis.bundle (?.some ?list.any))
+          ?list.any)]
+    (function (_ translation archive [head tail 'it]))
+    (.if (empty_list? 'it)
+         (<| (monad.let [! phase.monad]
+                        [head (list.each' ! (translation archive) head)
+                         tail (list.each' ! (translation archive) tail)])
+             (.let [elements (list:composite head tail)])
+             (pure (all _.composite
+                        (_.int (/32.of (.integer (list.size elements))))
+                        (_.newarray instruction.t_byte)
+                        (|> elements
+                            list.enumeration
+                            (list:each (function (_ [where what]) (binary_has! (_.int (/32.of (.integer where))) what)))
+                            (list.complete _.monad))))))
+    (monad.let [! phase.monad]
+               ['it (translation archive 'it)
+                
+                head (list.each' ! (translation archive) head)
+                .let [size_of_expansion_of_head (_.int (/32.of (.integer (list.size head))))]
+
+                tail (list.each' ! (translation archive) tail)
+                .let [size_of_expansion_of_tail (_.int (/32.of (.integer (list.size tail))))]
+
+                .let [correction_for_expansion_of_head
+                      (when head
+                            (list)
+                            ..no_op
+
+                            else
+                            (all _.composite
+                                 size_of_expansion_of_head
+                                 _.iadd))
+
+                      expansion_of_head
+                      (comment [new_binary]
+                               [new_binary]
+                               (list.mix (<| (function (_ [position 'end] before))
+                                             (all _.composite
+                                                  before
+                                                  (binary_has! (_.int (/32.of (.integer position))) 'end)))
+                                         (list.enumeration head)
+                                         ..no_op))
+
+                      expansion_of_tail
+                      (comment [new_binary old_size]
+                               [new_binary old_size]
+                               (list.mix (<| (function (_ [position 'end] before))
+                                             (all _.composite
+                                                  before
+                                                  _.dup2
+                                                  (_.int (/32.of (.integer position)))
+                                                  _.iadd
+                                                  correction_for_expansion_of_head
+                                                  'end
+                                                  _.bastore))
+                                         (list.enumeration tail)
+                                         ..no_op))]])
+    (pure (all _.composite
+               (shift_binary! size_of_expansion_of_head size_of_expansion_of_tail size_of_expansion_of_head 'it)
+               (comment [old_size new_binary]
+                        [new_binary old_size]
+                        _.swap)
+               expansion_of_tail
+               (comment [new_binary old_size]
+                        [new_binary]
+                        _.pop)
+               expansion_of_head
+               )))
+
+(the item_of_binary
+     (_.Bytecode Any)
+     (all _.composite
+          _.baload
+          lux_i64
+          ))
+
+(<| (the binary_elimination!)
+    ..custom
+    [(all ?.and
+          ?list.any
+          ?list.any
+          (?.many ..?:end))]
+    (function (_ translation archive ['binary 'body every_end]))
+    (monad.let [! phase.monad]
+               [every_end (list.each' ! (<| (is (-> (End synthesis.Term)
+                                                    (Operation (End (_.Bytecode Any)))))
+                                            (function (_ end))
+                                            (when end
+                                                  {:Head register 'nil}
+                                                  (phase:each (|>> [register] {:Head})
+                                                              (translation archive 'nil))
+                                                  
+                                                  {:Tail register 'nil}
+                                                  (phase:each (|>> [register] {:Tail})
+                                                              (translation archive 'nil))))
+                                      every_end)
+                'binary (translation archive 'binary)
+                'body (translation archive 'body)])
+    pure
+    (monad.let [! _.monad]
+               [@end _.new_label])
+    (all _.composite
+         'binary
+         (_.checkcast (type.array type.byte))
+         (pair.right (list.mix (<| (function (_ end [[next_head next_tail] before!]))
+                                   (.let [necessary_size (++ (n.+ next_head next_tail))
+                                          'necessary_size (_.int (/32.of (.integer necessary_size)))
+                                          
+                                          [[next_head next_tail] register 'nil access!]
+                                          (when end
+                                                {:Head register 'nil}
+                                                (.let ['index_of_element (_.int (/32.of (.integer next_head)))]
+                                                      [[(++ next_head) next_tail]
+                                                       [register 'nil
+                                                        'index_of_element]])
+                                                
+                                                {:Tail register 'nil}
+                                                (.let ['index_of_element (_.int (/32.of (.integer next_tail)))]
+                                                      [[next_head (++ next_tail)]
+                                                       [register 'nil
+                                                        (all _.composite
+                                                             _.dup ..size_of_binary _.iconst_1 _.isub 'index_of_element _.isub)]]))])
+                                   [[next_head next_tail]]
+                                   (_.composite before!)
+                                   (monad.let !
+                                              [@is_cons _.new_label])
+                                   (all _.composite
+                                        _.dup ..size_of_binary 'necessary_size
+                                        (_.if_icmpge @is_cons)
+                                        _.pop
+                                        'nil
+                                        (_.when_continuous (_.goto @end))
+                                        (_.set_label @is_cons)
+                                        _.dup access! ..item_of_binary
+                                        (_.astore register)))
+                               every_end
+                               [[0 0] no_op]))
+         (.let [the_rest (|> (.natural -1)
+                             (list.mix (<| (function (_ end _))
+                                           (when end
+                                                 {:Head [register _]}
+                                                 register
+                                                 
+                                                 {:Tail [register _]}
+                                                 register))
+                                       every_end)
+                             ++)
+                [every_head every_tail] (case.partition every_end)
+                'every_head (_.int (/32.of (.integer (list.size every_head))))
+                'every_tail (_.int (/32.of (.integer (list.size every_tail))))
+                without_every_head! (when every_head
+                                          (list)
+                                          ..no_op
+
+                                          else
+                                          (all _.composite
+                                               'every_head _.isub))
+                without_every_tail! (when every_tail
+                                          (list)
+                                          ..no_op
+
+                                          else
+                                          (all _.composite
+                                               'every_tail _.isub))]
+               (all _.composite
+                    (comment [complete_binary]
+                             [complete_binary the_rest]
+                             (all _.composite
+                                  _.dup ..size_of_binary without_every_head! without_every_tail! (_.newarray instruction.t_byte)))
+                    (comment [complete_binary the_rest]
+                             [the_rest complete_binary 'every_head the_rest 0 size_of_rest]
+                             (all _.composite
+                                  _.dup_x1 'every_head _.swap _.dup ..size_of_binary _.iconst_0 _.swap))
+                    (comment [the_rest complete_binary 'every_head the_rest 0 size_of_rest]
+                             [the_rest]
+                             java/lang/System:arraycopy)
+                    (comment [the_rest]
+                             []
+                             (_.astore the_rest))
+                    'body
+                    (<| (_.when_acknowledged @end)
+                        (_.set_label @end))))))
+
+(the with_binary
+     (Change Bundle)
+     (|>> (with extension/lux.binary_empty ..binary_empty)
+          (with extension/lux.binary_introduction! ..binary_introduction!)
+          (with extension/lux.binary_elimination! ..binary_elimination!)
+          ))
+
 (the .public bundle
      Bundle
      (|> //.empty
@@ -1388,4 +1625,5 @@
          with_real
          with_list
          with_array
+         with_binary
          ))

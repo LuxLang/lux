@@ -91,15 +91,21 @@ Otherwise check `define-lux-indent' and `put-lux-indent'."
   (let ((table (make-syntax-table)))
     (modify-syntax-entry ?\( "()" table)
     (modify-syntax-entry ?\) ")(" table)
+	
     (modify-syntax-entry ?\{ "(}" table)
     (modify-syntax-entry ?\} "){" table)
+	
     (modify-syntax-entry ?\[ "(]" table)
     (modify-syntax-entry ?\] ")[" table)
+	
     (modify-syntax-entry ?\" "\"\"" table)
+	
     (modify-syntax-entry ?\s "-" table)
     (modify-syntax-entry ?\t "-" table)
     (modify-syntax-entry ?\r "-" table)
+	
     (modify-syntax-entry ?\n "> " table)
+	
     (modify-syntax-entry ?# "w" table)
     (modify-syntax-entry ?+ "w" table)
     (modify-syntax-entry ?- "w" table)

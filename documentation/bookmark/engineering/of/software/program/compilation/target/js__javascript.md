@@ -1,6 +1,6 @@
 # Reference
 
-0. []()
+0. [I Wanted spawn() for JavaScript Threads](https://w4g1.dev/blog/i-wanted-spawn-for-javascript-threads)
 0. [The Modern Guide to Packaging your JavaScript library](https://github.com/frehner/modern-guide-to-packaging-js-library)
 0. [Optimizing for JavaScript is hard](https://jfmengels.net/optimizing-javascript-is-hard/)
 0. [Roll your own JavaScript runtime](https://deno.com/blog/roll-your-own-javascript-runtime)
