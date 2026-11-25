@@ -73,7 +73,7 @@
     [analysis
      [["/"] jvm]]]
    [["/" 1] //
-    [[0] phase]
+    [[0] phase (.open monad)]
     [[1 0] translation]
     [[0] synthesis (.only Term)
      [["<" 1 ">"] \\projection (.only Projection)]]
@@ -98,16 +98,17 @@
 
                [[l2s _.i2s]
                 [l2b _.i2b]
-                [l2c _.i2c]])
+                [l2c _.i2c]
+                ])
 
 (template.with [<conversion> <name>]
-               [(the (<name> inputG)
-                     (Unary (Bytecode Any))
-                     (if (identical? _.nop <conversion>)
+               [(<| (the (<name> inputG)
+                         (Unary (Bytecode Any)))
+                    (if (identical? _.nop <conversion>)
+                        inputG)
+                    (all _.composite
                          inputG
-                         (all _.composite
-                              inputG
-                              <conversion>)))]
+                         <conversion>))]
                
                [[_.d2f conversion:double_to_float]
                 [_.d2i conversion:double_to_int]
@@ -138,7 +139,8 @@
                 
                 [_.i2l conversion:byte_to_long]
                 
-                [_.i2l conversion:short_to_long]])
+                [_.i2l conversion:short_to_long]
+                ])
 
 (the with_conversion
      (Change Bundle)
@@ -216,7 +218,8 @@
                 [double:- _.dsub]
                 [double:x _.dmul]
                 [double:/ _.ddiv]
-                [double:% _.drem]])
+                [double:% _.drem]
+                ])
 
 (template.with [<name> <op>]
                [(the (<name> [expected actual])
@@ -230,7 +233,8 @@
                 [int:< _.if_icmplt]
 
                 [char:= _.if_icmpeq]
-                [char:< _.if_icmplt]])
+                [char:< _.if_icmplt]
+                ])
 
 (template.with [<name> <op> <expected>]
                [(the (<name> [expected actual])
@@ -249,7 +253,8 @@
                 [float:< _.fcmpg -1]
 
                 [double:= _.dcmpg +0]
-                [double:< _.dcmpg -1]])
+                [double:< _.dcmpg -1]
+                ])
 
 (the with_int
      (Change Bundle)
@@ -322,151 +327,144 @@
                 [class category.Class projection.class]
                 [object Object projection.object]
                 [value Value projection.value]
-                [return Return projection.return]])
+                [return Return projection.return]
+                ])
 
 (the reflection
-     (for_any (_ category)
-              (-> (Type (Value category))
-                  Text))
+     (<| (for_any (_ category))
+         (-> (Type (Value category))
+             Text))
      (|>> type.reflection reflection.reflection))
 
 (the signature
-     (for_any (_ category)
-              (-> (Type category)
-                  Text))
+     (<| (for_any (_ category))
+         (-> (Type category)
+             Text))
      (|>> type.signature signature.signature))
 
 (exception.the .public (not_an_object_array arrayJT)
                (Exception (Type Array))
                (exception.report (list ["JVM type" (..signature arrayJT)])))
 
-(the .public object_array
-     (Projection (Type Object))
-     (monad.let <>.monad
-                [arrayJT (<text>.then projection.array <synthesis>.text)]
-                (when (projection.array? arrayJT)
-                      {.:Some elementJT}
-                      (when (projection.object? elementJT)
-                            {.:Some elementJT}
-                            (pure elementJT)
+(<| (the .public object_array
+         (Projection (Type Object)))
+    (monad.let <>.monad
+               [arrayJT (<text>.then projection.array <synthesis>.text)])
+    (when (projection.array? arrayJT)
+          {.:None}
+          (undefined)
 
-                            {.:None}
-                            (<>.failure (exception.error ..not_an_object_array [arrayJT])))
-                      
-                      {.:None}
-                      (undefined))))
+          {.:Some elementJT})
+    (when (projection.object? elementJT)
+          {.:Some elementJT}
+          (pure elementJT)
 
-(the (primitive_array_length_handler jvm_primitive)
-     (-> (Type Primitive)
+          {.:None}
+          (<>.failure (exception.error ..not_an_object_array [arrayJT]))))
+
+(<| (the (primitive_array_length_handler jvm_primitive)
+         (-> (Type Primitive)
+             Handler))
+    ..custom [?list.any]
+    (function (_ translate archive arrayS))
+    (monad.let phase.monad
+               [arrayG (translate archive arrayS)])
+    (pure (all _.composite
+               arrayG
+               (_.checkcast (type.array jvm_primitive))
+               _.arraylength)))
+
+(<| (the array:length:object
          Handler)
-     (..custom
-      [?list.any
-       (function (_ translate archive arrayS)
-                 (monad.let phase.monad
-                            [arrayG (translate archive arrayS)]
-                            (pure (all _.composite
-                                       arrayG
-                                       (_.checkcast (type.array jvm_primitive))
-                                       _.arraylength))))]))
+    ..custom [(all <>.and ..object_array ?list.any)]
+    (function (_ translate archive [elementJT arrayS]))
+    (monad.let phase.monad
+               [arrayG (translate archive arrayS)])
+    (pure (all _.composite
+               arrayG
+               (_.checkcast (type.array elementJT))
+               _.arraylength)))
 
-(the array:length:object
-     Handler
-     (..custom
-      [(all <>.and ..object_array ?list.any)
-       (function (_ translate archive [elementJT arrayS])
-                 (monad.let phase.monad
-                            [arrayG (translate archive arrayS)]
-                            (pure (all _.composite
-                                       arrayG
-                                       (_.checkcast (type.array elementJT))
-                                       _.arraylength))))]))
+(<| (the (new_primitive_array_handler jvm_primitive)
+         (-> Primitive_Array_Type
+             Handler))
+    ..custom [?list.any]
+    (function (_ translate archive [lengthS]))
+    (monad.let phase.monad
+               [lengthG (translate archive lengthS)])
+    (pure (all _.composite
+               lengthG
+               (_.newarray jvm_primitive))))
 
-(the (new_primitive_array_handler jvm_primitive)
-     (-> Primitive_Array_Type
+(<| (the array:new:object
          Handler)
-     (..custom
-      [?list.any
-       (function (_ translate archive [lengthS])
-                 (monad.let phase.monad
-                            [lengthG (translate archive lengthS)]
-                            (pure (all _.composite
-                                       lengthG
-                                       (_.newarray jvm_primitive)))))]))
+    ..custom [(all <>.and ..object ?list.any)]
+    (function (_ translate archive [objectJT lengthS]))
+    (monad.let phase.monad
+               [lengthG (translate archive lengthS)])
+    (pure (all _.composite
+               lengthG
+               (_.anewarray objectJT))))
 
-(the array:new:object
-     Handler
-     (..custom
-      [(all <>.and ..object ?list.any)
-       (function (_ translate archive [objectJT lengthS])
-                 (monad.let phase.monad
-                            [lengthG (translate archive lengthS)]
-                            (pure (all _.composite
-                                       lengthG
-                                       (_.anewarray objectJT)))))]))
+(<| (the (read_primitive_array_handler jvm_primitive loadG)
+         (-> (Type Primitive) (Bytecode Any)
+             Handler))
+    ..custom [(all <>.and ?list.any ?list.any)]
+    (function (_ translate archive [idxS arrayS]))
+    (monad.let phase.monad
+               [arrayG (translate archive arrayS)
+                idxG (translate archive idxS)])
+    (pure (all _.composite
+               arrayG
+               (_.checkcast (type.array jvm_primitive))
+               idxG
+               loadG)))
 
-(the (read_primitive_array_handler jvm_primitive loadG)
-     (-> (Type Primitive) (Bytecode Any)
+(<| (the array:read:object
          Handler)
-     (..custom
-      [(all <>.and ?list.any ?list.any)
-       (function (_ translate archive [idxS arrayS])
-                 (monad.let phase.monad
-                            [arrayG (translate archive arrayS)
-                             idxG (translate archive idxS)]
-                            (pure (all _.composite
-                                       arrayG
-                                       (_.checkcast (type.array jvm_primitive))
-                                       idxG
-                                       loadG))))]))
+    ..custom [(all <>.and ..object_array ?list.any ?list.any)]
+    (function (_ translate archive [elementJT idxS arrayS]))
+    (monad.let phase.monad
+               [arrayG (translate archive arrayS)
+                idxG (translate archive idxS)])
+    (pure (all _.composite
+               arrayG
+               (_.checkcast (type.array elementJT))
+               idxG
+               _.aaload)))
 
-(the array:read:object
-     Handler
-     (..custom
-      [(all <>.and ..object_array ?list.any ?list.any)
-       (function (_ translate archive [elementJT idxS arrayS])
-                 (monad.let phase.monad
-                            [arrayG (translate archive arrayS)
-                             idxG (translate archive idxS)]
-                            (pure (all _.composite
-                                       arrayG
-                                       (_.checkcast (type.array elementJT))
-                                       idxG
-                                       _.aaload))))]))
+(<| (the (write_primitive_array_handler jvm_primitive storeG)
+         (-> (Type Primitive) (Bytecode Any)
+             Handler))
+    ..custom [(all <>.and ?list.any ?list.any ?list.any)]
+    (function (_ translate archive [idxS valueS arrayS]))
+    (monad.let phase.monad
+               [arrayG (translate archive arrayS)
+                idxG (translate archive idxS)
+                valueG (translate archive valueS)])
+    (pure (all _.composite
+               arrayG
+               (_.checkcast (type.array jvm_primitive))
+               _.dup
+               idxG
+               valueG
+               storeG)))
 
-(the (write_primitive_array_handler jvm_primitive storeG)
-     (-> (Type Primitive) (Bytecode Any)
+(<| (the array:write:object
          Handler)
-     (..custom
-      [(all <>.and ?list.any ?list.any ?list.any)
-       (function (_ translate archive [idxS valueS arrayS])
-                 (monad.let phase.monad
-                            [arrayG (translate archive arrayS)
-                             idxG (translate archive idxS)
-                             valueG (translate archive valueS)]
-                            (pure (all _.composite
-                                       arrayG
-                                       (_.checkcast (type.array jvm_primitive))
-                                       _.dup
-                                       idxG
-                                       valueG
-                                       storeG))))]))
-
-(the array:write:object
-     Handler
-     (..custom
-      [(all <>.and ..object_array ?list.any ?list.any ?list.any)
-       (function (_ translate archive [elementJT idxS valueS arrayS])
-                 (monad.let phase.monad
-                            [arrayG (translate archive arrayS)
-                             idxG (translate archive idxS)
-                             valueG (translate archive valueS)]
-                            (pure (all _.composite
-                                       arrayG
-                                       (_.checkcast (type.array elementJT))
-                                       _.dup
-                                       idxG
-                                       valueG
-                                       _.aastore))))]))
+    ..custom [(all <>.and ..object_array ?list.any ?list.any ?list.any)]
+    (function (_ translate archive [elementJT idxS valueS arrayS]))
+    (monad.let phase.monad
+               [arrayG (translate archive arrayS)
+                idxG (translate archive idxS)
+                valueG (translate archive valueS)])
+    (pure (all _.composite
+               arrayG
+               (_.checkcast (type.array elementJT))
+               _.dup
+               idxG
+               valueG
+               _.aastore)))
 
 (the with_array
      (Change Bundle)
@@ -545,60 +543,55 @@
 (the $Class (type.class (list) "java.lang.Class"))
 (the $String (type.class (list) "java.lang.String"))
 
-(the object:class
-     Handler
-     (..custom
-      [<synthesis>.text
-       (function (_ translate archive [class])
-                 (monad.let phase.monad
-                            []
-                            (pure (all _.composite
-                                       (_.string class)
-                                       (_.invokestatic ..$Class "forName" (type.method [(list) (list ..$String) ..$Class (list)]))))))]))
+(<| (the object:class
+         Handler)
+    ..custom [<synthesis>.text]
+    (function (_ translate archive [class]))
+    (phase:pure (all _.composite
+                     (_.string class)
+                     (_.invokestatic ..$Class "forName" (type.method [(list) (list ..$String) ..$Class (list)])))))
 
-(the object:instance?
-     Handler
-     (..custom
-      [(all <>.and <synthesis>.text ?list.any)
-       (function (_ translate archive [class objectS])
-                 (monad.let phase.monad
-                            [objectG (translate archive objectS)]
-                            (pure (all _.composite
-                                       objectG
-                                       (_.instanceof (type.class (list) class))
-                                       (///value.boxed type.boolean)))))]))
+(<| (the object:instance?
+         Handler)
+    ..custom [(all <>.and <synthesis>.text ?list.any)]
+    (function (_ translate archive [class objectS]))
+    (monad.let phase.monad
+               [objectG (translate archive objectS)])
+    (pure (all _.composite
+               objectG
+               (_.instanceof (type.class (list) class))
+               (///value.boxed type.boolean))))
 
-(the object:cast
-     Handler
-     (..custom
-      [(all <>.and <synthesis>.text <synthesis>.text ?list.any)
-       (function (_ translate archive [from to valueS])
-                 (monad.let phase.monad
-                            [valueG (translate archive valueS)]
-                            (pure (`` (if (,, (template.with [<object> <type>]
-                                                             [(and (text.= (..reflection <type>) from)
-                                                                   (text.= <object> to))
-                                                              (all _.composite
-                                                                   valueG
-                                                                   (///value.boxed <type>))
+(<| (the object:cast
+         Handler)
+    ..custom [(all <>.and <synthesis>.text <synthesis>.text ?list.any)]
+    (function (_ translate archive [from to valueS]))
+    (monad.let phase.monad
+               [valueG (translate archive valueS)])
+    (pure (`` (if (,, (template.with [<object> <type>]
+                                     [(and (text.= (..reflection <type>) from)
+                                           (text.= <object> to))
+                                      (all _.composite
+                                           valueG
+                                           (///value.boxed <type>))
 
-                                                              (and (text.= <object> from)
-                                                                   (text.= (..reflection <type>) to))
-                                                              (all _.composite
-                                                                   valueG
-                                                                   (///value.primitive <type>))]
-                                                             
-                                                             [[box.boolean type.boolean]
-                                                              [box.byte    type.byte]
-                                                              [box.short   type.short]
-                                                              [box.int     type.int]
-                                                              [box.long    type.long]
-                                                              [box.char    type.char]
-                                                              [box.float   type.float]
-                                                              [box.double  type.double]]))
-                                          (all _.composite
-                                               valueG
-                                               (_.checkcast (type.class (list) to))))))))]))
+                                      (and (text.= <object> from)
+                                           (text.= (..reflection <type>) to))
+                                      (all _.composite
+                                           valueG
+                                           (///value.primitive <type>))]
+                                     
+                                     [[box.boolean type.boolean]
+                                      [box.byte    type.byte]
+                                      [box.short   type.short]
+                                      [box.int     type.int]
+                                      [box.long    type.long]
+                                      [box.char    type.char]
+                                      [box.float   type.float]
+                                      [box.double  type.double]]))
+                  (all _.composite
+                       valueG
+                       (_.checkcast (type.class (list) to)))))))
 
 (the with_object
      (Change Bundle)
@@ -611,68 +604,64 @@
           (common.with extension/jvm.object_cast object:cast)
           ))
 
-(the get:static
-     Handler
-     (..custom
-      [(all <>.and <synthesis>.text <synthesis>.text ..value)
-       (function (_ translate archive [class field :unboxed:])
-                 (by phase.monad pure (_.getstatic (type.class (list) class) field :unboxed:)))]))
+(<| (the get:static
+         Handler)
+    ..custom [(all <>.and <synthesis>.text <synthesis>.text ..value)]
+    (function (_ translate archive [class field type_of_unboxed]))
+    (by phase.monad pure (_.getstatic (type.class (list) class) field type_of_unboxed)))
 
-(the put:static
-     Handler
-     (..custom
-      [(all <>.and <synthesis>.text <synthesis>.text ..value ?list.any)
-       (function (_ translate archive [class field :unboxed: valueS])
-                 (monad.let phase.monad
-                            [valueG (translate archive valueS)]
-                            (pure (all _.composite
-                                       valueG
-                                       (when (projection.object? :unboxed:)
-                                             {.:Some :unboxed:}
-                                             (_.checkcast :unboxed:)
-                                             
-                                             {.:None}
-                                             (_:pure []))
-                                       (_.putstatic (type.class (list) class) field :unboxed:)
-                                       ..unitG))))]))
+(<| (the put:static
+         Handler)
+    ..custom [(all <>.and <synthesis>.text <synthesis>.text ..value ?list.any)]
+    (function (_ translate archive [class field type_of_unboxed valueS]))
+    (monad.let phase.monad
+               [valueG (translate archive valueS)])
+    (pure (all _.composite
+               valueG
+               (when (projection.object? type_of_unboxed)
+                     {.:Some type_of_unboxed}
+                     (_.checkcast type_of_unboxed)
+                     
+                     {.:None}
+                     (_:pure []))
+               (_.putstatic (type.class (list) class) field type_of_unboxed)
+               ..unitG)))
 
-(the get:virtual
-     Handler
-     (..custom
-      [(all <>.and <synthesis>.text <synthesis>.text ..value ?list.any)
-       (function (_ translate archive [class field :unboxed: objectS])
-                 (monad.let phase.monad
-                            [objectG (translate archive objectS)
-                             .let [:class: (type.class (list) class)
-                                   getG (_.getfield :class: field :unboxed:)]]
-                            (pure (all _.composite
-                                       objectG
-                                       (_.checkcast :class:)
-                                       getG))))]))
+(<| (the get:virtual
+         Handler)
+    ..custom [(all <>.and <synthesis>.text <synthesis>.text ..value ?list.any)]
+    (function (_ translate archive [class field type_of_unboxed objectS]))
+    (monad.let phase.monad
+               [objectG (translate archive objectS)])
+    (let [the_class (type.class (list) class)
+          getG (_.getfield the_class field type_of_unboxed)])
+    (pure (all _.composite
+               objectG
+               (_.checkcast the_class)
+               getG)))
 
-(the put:virtual
-     Handler
-     (..custom
-      [(all <>.and <synthesis>.text <synthesis>.text ..value ?list.any ?list.any)
-       (function (_ translate archive [class field :unboxed: valueS objectS])
-                 (monad.let phase.monad
-                            [valueG (translate archive valueS)
-                             objectG (translate archive objectS)
-                             .let [:class: (type.class (list) class)
-                                   putG (when (projection.object? :unboxed:)
-                                              {.:Some :unboxed:}
-                                              (all _.composite
-                                                   (_.checkcast :unboxed:)
-                                                   (_.putfield :class: field :unboxed:))
-                                              
-                                              {.:None}
-                                              (_.putfield :class: field :unboxed:))]]
-                            (pure (all _.composite
-                                       objectG
-                                       (_.checkcast :class:)
-                                       _.dup
-                                       valueG
-                                       putG))))]))
+(<| (the put:virtual
+         Handler)
+    ..custom [(all <>.and <synthesis>.text <synthesis>.text ..value ?list.any ?list.any)]
+    (function (_ translate archive [class field type_of_unboxed valueS objectS]))
+    (monad.let phase.monad
+               [valueG (translate archive valueS)
+                objectG (translate archive objectS)])
+    (let [the_class (type.class (list) class)
+          putG (when (projection.object? type_of_unboxed)
+                     {.:Some type_of_unboxed}
+                     (all _.composite
+                          (_.checkcast type_of_unboxed)
+                          (_.putfield the_class field type_of_unboxed))
+                     
+                     {.:None}
+                     (_.putfield the_class field type_of_unboxed))])
+    (pure (all _.composite
+               objectG
+               (_.checkcast the_class)
+               _.dup
+               valueG
+               putG)))
 
 (every Input
        (Typed Term))
@@ -681,19 +670,19 @@
      (Projection Input)
      (<synthesis>.pair (<>.and ..value ?list.any)))
 
-(the (translate_input translate archive [valueT valueS])
-     (-> Phase Archive Input
-         (Operation (Typed (Bytecode Any))))
-     (monad.let phase.monad
-                [valueG (translate archive valueS)]
-                (when (type.primitive? valueT)
-                      {.:Right valueT}
-                      (pure [valueT valueG])
-                      
-                      {.:Left valueT}
-                      (pure [valueT (all _.composite
-                                         valueG
-                                         (_.checkcast valueT))]))))
+(<| (the (translate_input translate archive [valueT valueS])
+         (-> Phase Archive Input
+             (Operation (Typed (Bytecode Any)))))
+    (monad.let phase.monad
+               [valueG (translate archive valueS)])
+    (pure (when (type.primitive? valueT)
+                {.:Right valueT}
+                [valueT valueG]
+                
+                {.:Left valueT}
+                [valueT (all _.composite
+                             valueG
+                             (_.checkcast valueT))])))
 
 (the (prepare_output outputT)
      (-> (Type Return)
@@ -705,52 +694,50 @@
            {.:Left outputT}
            (_:pure [])))
 
-(the invoke:static
-     Handler
-     (..custom
-      [(all <>.and ..class <synthesis>.text ..return (<>.some ..input))
-       (function (_ translate archive [class method outputT inputsTS])
-                 (monad.let [! phase.monad]
-                            [inputsTG (list.each' ! (translate_input translate archive) inputsTS)]
-                            (pure (all _.composite
-                                       (list.each' _.monad pair.right inputsTG)
-                                       (_.invokestatic class method (type.method [(list) (list:each pair.left inputsTG) outputT (list)]))
-                                       (prepare_output outputT)))))]))
+(<| (the invoke:static
+         Handler)
+    ..custom [(all <>.and ..class <synthesis>.text ..return (<>.some ..input))]
+    (function (_ translate archive [class method outputT inputsTS]))
+    (monad.let [! phase.monad]
+               [inputsTG (list.each' ! (translate_input translate archive) inputsTS)])
+    (pure (all _.composite
+               (list.each' _.monad pair.right inputsTG)
+               (_.invokestatic class method (type.method [(list) (list:each pair.left inputsTG) outputT (list)]))
+               (prepare_output outputT))))
 
 (template.with [<check_cast?> <name> <invoke>]
-               [(the <name>
-                     Handler
-                     (..custom
-                      [(all <>.and ..class <synthesis>.text ..return ?list.any (<>.some ..input))
-                       (function (_ translate archive [class method outputT objectS inputsTS])
-                                 (monad.let [! phase.monad]
-                                            [objectG (translate archive objectS)
-                                             inputsTG (list.each' ! (translate_input translate archive) inputsTS)]
-                                            (pure (all _.composite
-                                                       objectG
-                                                       (if <check_cast?>
-                                                           (_.checkcast class)
-                                                           (_:pure []))
-                                                       (list.each' _.monad pair.right inputsTG)
-                                                       (<invoke> class method (type.method [(list) (list:each pair.left inputsTG) outputT (list)]))
-                                                       (prepare_output outputT)))))]))]
+               [(<| (the <name>
+                         Handler)
+                    ..custom [(all <>.and ..class <synthesis>.text ..return ?list.any (<>.some ..input))]
+                    (function (_ translate archive [class method outputT objectS inputsTS]))
+                    (monad.let [! phase.monad]
+                               [objectG (translate archive objectS)
+                                inputsTG (list.each' ! (translate_input translate archive) inputsTS)])
+                    (pure (all _.composite
+                               objectG
+                               (if <check_cast?>
+                                   (_.checkcast class)
+                                   (_:pure []))
+                               (list.each' _.monad pair.right inputsTG)
+                               (<invoke> class method (type.method [(list) (list:each pair.left inputsTG) outputT (list)]))
+                               (prepare_output outputT))))]
 
                [[1b invoke:virtual _.invokevirtual]
                 [0b invoke:special _.invokespecial]
-                [1b invoke:interface _.invokeinterface]])
+                [1b invoke:interface _.invokeinterface]
+                ])
 
-(the invoke:constructor
-     Handler
-     (..custom
-      [(all <>.and ..class (<>.some ..input))
-       (function (_ translate archive [class inputsTS])
-                 (monad.let [! phase.monad]
-                            [inputsTG (list.each' ! (translate_input translate archive) inputsTS)]
-                            (pure (all _.composite
-                                       (_.new class)
-                                       _.dup
-                                       (list.each' _.monad pair.right inputsTG)
-                                       (_.invokespecial class "<init>" (type.method [(list) (list:each pair.left inputsTG) type.void (list)]))))))]))
+(<| (the invoke:constructor
+         Handler)
+    ..custom [(all <>.and ..class (<>.some ..input))]
+    (function (_ translate archive [class inputsTS]))
+    (monad.let [! phase.monad]
+               [inputsTG (list.each' ! (translate_input translate archive) inputsTS)])
+    (pure (all _.composite
+               (_.new class)
+               _.dup
+               (list.each' _.monad pair.right inputsTG)
+               (_.invokespecial class "<init>" (type.method [(list) (list:each pair.left inputsTG) type.void (list)])))))
 
 (the with_member
      (Change Bundle)
@@ -780,35 +767,36 @@
      (Projection Argument)
      (<synthesis>.pair (<>.and <synthesis>.text ..value)))
 
-(the overriden_method_definition
-     (Projection [(Environment Term) (/.Overriden_Method Term)])
-     (<synthesis>.bundle (monad.let <>.monad
-                                    [_ (<synthesis>.this_text /.overriden_tag)
-                                     ownerT ..class
-                                     name <synthesis>.text
-                                     strict_fp? <synthesis>.bit
-                                     annotations (<synthesis>.bundle (<>.some ..annotation))
-                                     vars (<synthesis>.bundle (<>.some ..var))
-                                     self_name <synthesis>.text
-                                     arguments (<synthesis>.bundle (<>.some ..argument))
-                                     returnT ..return
-                                     exceptionsT (<synthesis>.bundle (<>.some ..class))
-                                     body ?list.any
-                                     [environment body] (when body
-                                                              (synthesis.abstraction @ [_arity environment _body])
-                                                              (pure [environment body])
+(<| (the overriden_method_definition
+         (Projection [(Environment Term) (/.Overriden_Method Term)]))
+    <synthesis>.bundle
+    (monad.let <>.monad
+               [_ (<synthesis>.this_text /.overriden_tag)
+                ownerT ..class
+                name <synthesis>.text
+                strict_fp? <synthesis>.bit
+                annotations (<synthesis>.bundle (<>.some ..annotation))
+                vars (<synthesis>.bundle (<>.some ..var))
+                self_name <synthesis>.text
+                arguments (<synthesis>.bundle (<>.some ..argument))
+                returnT ..return
+                exceptionsT (<synthesis>.bundle (<>.some ..class))
+                body ?list.any
+                [environment body] (when body
+                                         (synthesis.abstraction @ [_arity environment _body])
+                                         (pure [environment body])
 
-                                                              else
-                                                              (<>.failure (name.as_text (.name ..overriden_method_definition))))
-                                     .let [arity (list.size arguments)]]
-                                    (pure [environment
-                                           [ownerT name
-                                            strict_fp? annotations vars
-                                            self_name arguments returnT exceptionsT
-                                            body]]))))
+                                         else
+                                         (<>.failure (name.as_text (.name ..overriden_method_definition))))])
+    (let [arity (list.size arguments)])
+    (pure [environment
+           [ownerT name
+            strict_fp? annotations vars
+            self_name arguments returnT exceptionsT
+            body]]))
 
 (every Mapping
-       (Dictionary Term Variable))
+       (Dictionary Term Term))
 
 (<| (the (normalize_method_body mapping)
          (-> Mapping
@@ -821,11 +809,15 @@
 
                                  [[{synthesis.:Simple @ _}]]))
 
-              {synthesis.:Variable @ var}
+              (synthesis.local @ _)
               (|> mapping
                   (dictionary.value body)
-                  (try.else var)
-                  {synthesis.:Variable @})
+                  (try.else body))
+
+              (synthesis.foreign @ _)
+              (|> mapping
+                  (dictionary.value body)
+                  (try.else body))
 
               (synthesis.loop @ offset initsS+ bodyS)
               (synthesis.loop @ offset (list:each of initsS+) (of bodyS))
@@ -837,16 +829,20 @@
                                         synthesis.:environment environment
                                         synthesis.:body bodyS])
               (synthesis.abstraction @ [synthesis.:arity arity
-                                        synthesis.:environment (list:each (function (_ captured)
-                                                                                    (when captured
-                                                                                          {synthesis.:Variable @ var}
-                                                                                          (|> mapping
-                                                                                              (dictionary.value captured)
-                                                                                              (try.else var)
-                                                                                              {synthesis.:Variable @})
+                                        synthesis.:environment (list:each (<| (function (_ captured))
+                                                                              (when captured
+                                                                                    (synthesis.local @ _)
+                                                                                    (|> mapping
+                                                                                        (dictionary.value captured)
+                                                                                        (try.else captured))
 
-                                                                                          _
-                                                                                          captured))
+                                                                                    (synthesis.foreign @ _)
+                                                                                    (|> mapping
+                                                                                        (dictionary.value captured)
+                                                                                        (try.else captured))
+                                                                                    
+                                                                                    _
+                                                                                    captured))
                                                                           environment)
                                         synthesis.:body bodyS])
 
@@ -915,21 +911,21 @@
                                       store_captured!
                                       _.return)})))
 
-(the (anonymous_instance translate archive class env inputsTI)
-     (-> Phase Archive (Type category.Class) (Environment Term) (List (Typed (Bytecode Any)))
-         (Operation (Bytecode Any)))
-     (monad.let [! phase.monad]
-                [captureG+ (list.each' ! (translate archive) env)]
-                (pure (all _.composite
-                           (_.new class)
-                           _.dup
-                           (list.mix _.composite
-                                     (|> inputsTI
-                                         (list:each pair.right)
-                                         list.in_reverse)
-                                     (_:pure []))
-                           (list.complete _.monad captureG+)
-                           (_.invokespecial class "<init>" (anonymous_init_method env inputsTI))))))
+(<| (the (anonymous_instance translate archive class env inputsTI)
+         (-> Phase Archive (Type category.Class) (Environment Term) (List (Typed (Bytecode Any)))
+             (Operation (Bytecode Any))))
+    (monad.let [! phase.monad]
+               [captureG+ (list.each' ! (translate archive) env)])
+    (pure (all _.composite
+               (_.new class)
+               _.dup
+               (list.mix _.composite
+                         (|> inputsTI
+                             (list:each pair.right)
+                             list.in_reverse)
+                         (_:pure []))
+               (list.complete _.monad captureG+)
+               (_.invokespecial class "<init>" (anonymous_init_method env inputsTI)))))
 
 (the (returnG returnT)
      (-> (Type Return)
@@ -969,29 +965,29 @@
                                        (comment (type.= type.double returnT)
                                                 (unwrap_primitive _.dreturn type.double))))))))
 
-(the (method_dependencies archive method)
-     (-> Archive (/.Overriden_Method Term)
-         (Operation (Set unit.ID)))
-     (let [[_super _name _strict_fp? _annotations
-            _t_vars _this _arguments _return _exceptions
-            bodyS] method]
-          (cache/artifact.dependencies archive bodyS)))
+(<| (the (method_dependencies archive method)
+         (-> Archive (/.Overriden_Method Term)
+             (Operation (Set unit.ID))))
+    (let [[_super _name _strict_fp? _annotations
+           _t_vars _this _arguments _return _exceptions
+           bodyS] method])
+    (cache/artifact.dependencies archive bodyS))
 
-(the (anonymous_dependencies archive inputsTS overriden_methods)
-     (-> Archive (List Input) (List [(Environment Term) (/.Overriden_Method Term)])
-         (Operation (Set unit.ID)))
-     (monad.let [! phase.monad]
-                [all_input_dependencies (list.each' ! (|>> pair.right (cache/artifact.dependencies archive)) inputsTS)
-                 all_closure_dependencies (|> overriden_methods
-                                              (list:each pair.left)
-                                              list:conjoint
-                                              (list.each' ! (cache/artifact.dependencies archive)))
-                 all_method_dependencies (list.each' ! (|>> pair.right (method_dependencies archive)) overriden_methods)]
-                (pure (<| cache/artifact.all
-                          (all list:composite
-                               all_input_dependencies
-                               all_closure_dependencies
-                               all_method_dependencies)))))
+(<| (the (anonymous_dependencies archive inputsTS overriden_methods)
+         (-> Archive (List Input) (List [(Environment Term) (/.Overriden_Method Term)])
+             (Operation (Set unit.ID))))
+    (monad.let [! phase.monad]
+               [all_input_dependencies (list.each' ! (|>> pair.right (cache/artifact.dependencies archive)) inputsTS)
+                all_closure_dependencies (|> overriden_methods
+                                             (list:each pair.left)
+                                             list:conjoint
+                                             (list.each' ! (cache/artifact.dependencies archive)))
+                all_method_dependencies (list.each' ! (|>> pair.right (method_dependencies archive)) overriden_methods)])
+    (pure (<| cache/artifact.all
+              (all list:composite
+                   all_input_dependencies
+                   all_closure_dependencies
+                   all_method_dependencies))))
 
 (the (prepare_argument lux_register argumentT jvm_register)
      (-> Register (Type Value) Register
@@ -1029,32 +1025,32 @@
 (the .public (prepare_arguments offset types)
      (-> Natural (List (Type Value))
          (Bytecode Any))
-     (pair.right (list.mix (function (_ [lux_register type] [jvm_register before])
-                                     (let [[jvm_register' after] (prepare_argument (n.+ offset lux_register) type jvm_register)]
-                                          [jvm_register'
-                                           (all _.composite
-                                                before
-                                                after)]))
+     (pair.right (list.mix (<| (function (_ [lux_register type] [jvm_register before]))
+                               (let [[jvm_register' after] (prepare_argument (n.+ offset lux_register) type jvm_register)])
+                               [jvm_register'
+                                (all _.composite
+                                     before
+                                     after)])
                            (list.enumeration types)
                            (is [Register (Bytecode Any)]
                                [offset
                                 (_:pure [])]))))
 
-(the (normalized_method global_mapping [environment method])
-     (-> Mapping [(Environment Term) (/.Overriden_Method Term)]
-         (/.Overriden_Method Term))
-     (let [[ownerT name strict_fp? annotations vars self_name arguments returnT exceptionsT body] method
-           local_mapping (|> environment
-                             (list:each (<| (function (_ capture))
-                                            [capture
-                                             (|> global_mapping
-                                                 (dictionary.value capture)
-                                                 try.trusted)]))
-                             (dictionary.of_list synthesis.hash))]
-          [ownerT name
-           strict_fp? annotations vars
-           self_name arguments returnT exceptionsT
-           (normalize_method_body local_mapping body)]))
+(<| (the (normalized_method global_mapping [environment method])
+         (-> Mapping [(Environment Term) (/.Overriden_Method Term)]
+             (/.Overriden_Method Term)))
+    (let [[ownerT name strict_fp? annotations vars self_name arguments returnT exceptionsT body] method
+          local_mapping (|> environment
+                            (list:each (<| (function (_ capture))
+                                           [capture]
+                                           (|> global_mapping
+                                               (dictionary.value capture)
+                                               try.trusted)))
+                            (dictionary.of_list synthesis.hash))])
+    [ownerT name
+     strict_fp? annotations vars
+     self_name arguments returnT exceptionsT
+     (normalize_method_body local_mapping body)])
 
 (the (total_environment overriden_methods)
      (-> (List [(Environment Term) (/.Overriden_Method Term)])
@@ -1074,76 +1070,76 @@
      (|> total_environment
          (comment "Give them names as foreign variables.")
          list.enumeration
-         (list:each (function (_ [id capture])
-                              [capture {@type.:Foreign id}]))
+         (list:each (<| (function (_ [id capture]))
+                        [capture]
+                        (synthesis.foreign provenance.dummy (.i64 id))))
          (dictionary.of_list synthesis.hash)))
 
-(the (method_definition phase archive artifact_id method)
-     (-> Phase Archive artifact.ID (/.Overriden_Method Term)
-         (Operation (Resource Method)))
-     (let [[ownerT name strict_fp? annotations vars self_name arguments returnT exceptionsT bodyS] method]
-          (monad.let phase.monad
-                     [bodyG (<| (//////translation.with_context artifact_id)
-                                (///function.reification phase archive)
-                                [bodyS (|> arguments
-                                           list.enumeration
-                                           (list:each (function (_ [register _]) (synthesis.local provenance.dummy (++ register))))
-                                           (list.partial [(synthesis.local provenance.dummy 0)]))])
-                      .let [argumentsT (list:each pair.right arguments)
-                            methodT (type.method [vars argumentsT returnT exceptionsT])]]
-                     (pure (method.method (all modifier:composite
-                                               method.public
-                                               method.final
-                                               (if strict_fp?
-                                                   method.strict
-                                                   modifier:identity))
-                                          name
-                                          true methodT
-                                          (list)
-                                          {.:Some (all _.composite
-                                                       (prepare_arguments 1 argumentsT)
-                                                       bodyG
-                                                       (returnG returnT))})))))
+(<| (the (method_definition phase archive artifact_id method)
+         (-> Phase Archive artifact.ID (/.Overriden_Method Term)
+             (Operation (Resource Method))))
+    (let [[ownerT name strict_fp? annotations vars self_name arguments returnT exceptionsT bodyS] method])
+    (monad.let phase.monad
+               [bodyG (<| (//////translation.with_context artifact_id)
+                          (///function.reification phase archive)
+                          [bodyS (|> arguments
+                                     list.enumeration
+                                     (list:each (function (_ [register _]) (synthesis.local provenance.dummy (.i64 (++ register)))))
+                                     (list.partial [(synthesis.local provenance.dummy (.i64 0))]))])])
+    (let [argumentsT (list:each pair.right arguments)
+          methodT (type.method [vars argumentsT returnT exceptionsT])])
+    (pure (method.method (all modifier:composite
+                              method.public
+                              method.final
+                              (if strict_fp?
+                                  method.strict
+                                  modifier:identity))
+                         name
+                         true methodT
+                         (list)
+                         {.:Some (all _.composite
+                                      (prepare_arguments 1 argumentsT)
+                                      bodyG
+                                      (returnG returnT))})))
 
-(the class:anonymous
-     Handler
-     (..custom
-      [(all <>.and
-            ..class
-            (<synthesis>.bundle (<>.some ..class))
-            (<synthesis>.bundle (<>.some ..input))
-            (<synthesis>.bundle (<>.some ..overriden_method_definition)))
-       (function (_ translate archive [super_class
-                                       super_interfaces
-                                       inputsTS
-                                       overriden_methods])
-                 (monad.let [! phase.monad]
-                            [all_dependencies (anonymous_dependencies archive inputsTS overriden_methods)
-                             [context _] (//////translation.with_new_context archive all_dependencies (pure []))
-                             .let [[module_id artifact_id] context
-                                   anonymous_class_name (///runtime.class_name context)
-                                   class (type.class (list) anonymous_class_name)
-                                   total_environment (..total_environment overriden_methods)
-                                   global_mapping (..global_mapping total_environment)]
-                             inputsTI (list.each' ! (translate_input translate archive) inputsTS)
-                             methods! (|> overriden_methods
-                                          (list:each (normalized_method global_mapping))
-                                          (list.each' ! (method_definition translate archive artifact_id)))
-                             bytecode (<| (by ! each (\\injection.value class.as_binary))
-                                          phase.of_try
-                                          (class.class version.v6_0 (all modifier:composite class.public class.final)
-                                                       (internal.name anonymous_class_name)
-                                                       {.:None}
-                                                       (internal.name (..reflection super_class))
-                                                       (list:each (|>> ..reflection internal.name) super_interfaces)
-                                                       (foreign.variables total_environment)
-                                                       (.list_head# (..with_anonymous_init class total_environment super_class inputsTI)
-                                                                    methods!)
-                                                       (list)))
-                             .let [artifact [anonymous_class_name bytecode]]
-                             _ (//////translation.execute! artifact)
-                             _ (//////translation.save! artifact_id {.:None} artifact)]
-                            (anonymous_instance translate archive class total_environment inputsTI)))]))
+(<| (the class:anonymous
+         Handler)
+    ..custom [(all <>.and
+                   ..class
+                   (<synthesis>.bundle (<>.some ..class))
+                   (<synthesis>.bundle (<>.some ..input))
+                   (<synthesis>.bundle (<>.some ..overriden_method_definition)))]
+    (function (_ translate archive [super_class
+                                    super_interfaces
+                                    inputsTS
+                                    overriden_methods]))
+    (monad.let [! phase.monad]
+               [all_dependencies (anonymous_dependencies archive inputsTS overriden_methods)
+                [context _] (//////translation.with_new_context archive all_dependencies (pure []))
+                .let [[module_id artifact_id] context
+                      anonymous_class_name (///runtime.class_name context)
+                      class (type.class (list) anonymous_class_name)
+                      total_environment (..total_environment overriden_methods)
+                      global_mapping (..global_mapping total_environment)]
+                inputsTI (list.each' ! (translate_input translate archive) inputsTS)
+                methods! (|> overriden_methods
+                             (list:each (normalized_method global_mapping))
+                             (list.each' ! (method_definition translate archive artifact_id)))
+                bytecode (<| (by ! each (\\injection.value class.as_binary))
+                             phase.of_try
+                             (class.class version.v6_0 (all modifier:composite class.public class.final)
+                                          (internal.name anonymous_class_name)
+                                          {.:None}
+                                          (internal.name (..reflection super_class))
+                                          (list:each (|>> ..reflection internal.name) super_interfaces)
+                                          (foreign.variables total_environment)
+                                          (.list_head# (..with_anonymous_init class total_environment super_class inputsTI)
+                                                       methods!)
+                                          (list)))
+                .let [artifact [anonymous_class_name bytecode]]
+                _ (//////translation.execute! artifact)
+                _ (//////translation.save! artifact_id {.:None} artifact)])
+    (anonymous_instance translate archive class total_environment inputsTI))
 
 (the with_class
      (Change Bundle)
@@ -1151,7 +1147,8 @@
 
 (the .public bundle
      Bundle
-     (<| with_conversion
+     (|> extension.empty
+         with_conversion
          with_int
          with_long
          with_float
@@ -1161,5 +1158,4 @@
          with_object
          with_member
          with_class
-         extension.empty
          ))
